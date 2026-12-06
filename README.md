@@ -25,13 +25,15 @@ or
 Package major/minor versions follow ReVISit. Study release notifications must
 include `client_payload.release_tag` (`vX.Y.Z`); the build uses that exact study
 tag. A new study series starts at `X.Y.0`; another publication in that series
-increments the package patch independently. Older study series are rejected.
+increments the package patch independently. The first release run records its full study tag in
+`.study-release-tag` alongside the version and generated files. Subsequent runs
+reject older study tags, including an older patch in the same series.
 
 For a manual publication or an independent package patch, run
 `new_version.yml` on `main` with
 `study_tag` (for example, `v3.0.0`). An optional `release_version` selects an exact
 package version in the same major/minor series, including the current version
-for retrying a failed publication. PyPI rejects duplicate artifacts.
+and recorded study tag for retrying a failed publication. PyPI rejects duplicate artifacts.
 
 Publishing runs are serialized and push their version, lockfile, and bundled
 assets before publishing. If `main` changes during the build, the push fails and
