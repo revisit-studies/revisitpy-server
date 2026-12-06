@@ -24,7 +24,7 @@ or
 
 Package major/minor versions follow ReVISit. Study release notifications must
 include `client_payload.release_tag` (`vX.Y.Z`); the build uses that exact study
-tag. A new study series starts at `X.Y.0`; another publication in that series
+tag. By default, a new study series starts at `X.Y.0`; another publication in that series
 increments the package patch independently. Each release records the full study
 tag in `.study-release-tag` alongside the version and generated files. Subsequent runs
 reject older study tags, including an older patch in the same series.
