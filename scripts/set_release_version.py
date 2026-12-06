@@ -29,14 +29,14 @@ def select_study_version(
         previous_study = parse_version(previous_study_tag[1:])
         if study < previous_study:
             raise ValueError(f"Cannot replace study {previous_study_tag} with older {study_tag}")
-        if study > previous_study and version == current:
-            raise ValueError("A different study tag requires a new package version")
     if study[:2] < package[:2]:
         raise ValueError("Cannot publish an older study major/minor series")
     if version:
         requested = parse_version(version)
         if requested[:2] != study[:2]:
             raise ValueError("Package major/minor must match the study release")
+        if requested == package:
+            raise ValueError("Package version already allocated. Re-run the failed publish job to retry.")
         if requested < package:
             raise ValueError(f"Cannot downgrade from {current} to {version}")
         return version

@@ -22,6 +22,9 @@ jobs:
   create_version:
     if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
+    outputs:
+      artifact-id: ${{ steps.save_dist.outputs.artifact-id }}
+      build-attempt: ${{ steps.save_dist.outputs.artifact-id && github.run_attempt }}
     permissions:
       contents: write
     steps:
@@ -31,67 +34,95 @@ jobs:
           token: ${{ secrets.PAT }}
 
       - name: Resolve study release tag
+        id: study
         env:
+          EVENT_NAME: ${{ github.event_name }}
           STUDY_TAG: ${{ github.event.client_payload.release_tag || inputs.study_tag }}
         run: |
           [[ "$STUDY_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "A release_tag / study_tag in vX.Y.Z form is required"; exit 1; }
           echo "STUDY_TAG=$STUDY_TAG" >> "$GITHUB_ENV"
+          if [[ "$EVENT_NAME" == repository_dispatch && -f .study-release-tag && "$STUDY_TAG" == "$(cat .study-release-tag)" ]]; then
+            echo "Study $STUDY_TAG is already recorded. Re-run the original publish job if upload failed."
+            echo "duplicate=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - uses: actions/checkout@v4
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         with:
           repository: revisit-studies/study
           ref: refs/tags/${{ env.STUDY_TAG }}
           path: study
 
       - name: Change VITE_BASE_PATH env variable
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: |
           sed -i -E 's/^VITE_BASE_PATH="\/study\/"/VITE_BASE_PATH="\/"/' study/.env
 
       - uses: actions/setup-node@v4
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         with:
           node-version: lts/*
           cache: "yarn"
           cache-dependency-path: study/yarn.lock
 
       - name: Install study dependencies
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: yarn --cwd=./study install --immutable
 
       - name: Build with .env file
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: yarn --cwd=./study build
 
       - name: Copy new study docs to docs and cleanup
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: |
           git rm -r src/revisitpy_server/static/
           mkdir src/revisitpy_server/static/
           cp -vr study/dist/* src/revisitpy_server/static/
 
       - name: Install uv
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         uses: astral-sh/setup-uv@v5
 
       - name: "Set up Python"
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         uses: actions/setup-python@v5
         with:
           python-version-file: ".python-version"
 
       - name: Update pyproject.toml version
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         env:
           RELEASE_VERSION: ${{ inputs.release_version }}
         run: python scripts/set_release_version.py --study-tag "$STUDY_TAG" --version "$RELEASE_VERSION"
 
       - name: Update lockfile version
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: uv lock
 
       - name: Hatch Install
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: |
           uv venv
           uv pip install hatch
 
       - name: Hatch Build
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: |
           rm -rf study
           uv run hatch build
 
+      - name: Save distributions for publication
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
+        id: save_dist
+        uses: actions/upload-artifact@v7
+        with:
+          name: distributions-${{ github.run_attempt }}
+          path: dist/
+          if-no-files-found: error
+
       - name: Commit and push changes
+        if: ${{ steps.study.outputs.duplicate != 'true' }}
         run: |
           git config --global user.email "jackwilburn@tutanota.com"
           git config --global user.name "Jack Wilburn"
@@ -101,7 +132,19 @@ jobs:
           fi
           git push origin HEAD:main
 
+  publish:
+    needs: create_version
+    if: ${{ needs.create_version.outputs.artifact-id != '' }}
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          artifact-ids: ${{ needs.create_version.outputs.artifact-id }}
+          path: dist
+
       - name: Publish distribution to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
         with:
           password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: ${{ github.run_attempt != needs.create_version.outputs.build-attempt }}
